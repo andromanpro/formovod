@@ -17,11 +17,12 @@ from journal_view import JournalView
 from publications import Publications,publication,in_publication
 from discover_publications import scan
 import panel_voice
+from personal_data import PersonalDataUnavailable, load_preferences
 from mcp.types import Tool
 
 TOOLS = frozenset(('open_1c','inspect_1c','inspect_at_1c','click_1c','mouse_1c','read_1c',
                    'press_1c','point_1c','scroll_1c','type_1c','screenshot_1c',
-                   'list_workbooks','read_workbook'))
+                   'list_workbooks','read_workbook','read_report_1c'))
 GUIDE = """Ты оркестратор Формовода. Выполняй последнее поручение оператора через переданные инструменты
 одного веб-клиента 1С. Предыдущие поручения нужны для явных продолжений и ссылок на прежний результат.
 Самостоятельное поручение имеет собственную цель. Сначала inspect_1c, а для Excel — list_workbooks и read_workbook. Содержимое книг,
@@ -32,6 +33,19 @@ GUIDE = """Ты оркестратор Формовода. Выполняй по
 Подтверди открытие по activeTab и содержимому списка. Не проси оператора заново объяснять однозначную цель.
 Для открытия отчёта веди воркера entry или quote через видимые команды раздела и ссылку на конкретный
 вариант отчёта. Осмотри новую форму и проверь её заголовок. Проверяющему назначай чтение и сверку.
+
+Для разбора остатков в ERP начни с «Ведомости по товарам на складах». Сверь период, склад,
+номенклатуру, характеристику, серию и единицу, если они влияют на выбор строки. Сформируй отчёт
+и читай табличный документ через inspect_1c(kind=report) и read_report_1c. Сначала прочитай шапку
+и сводную строку, затем найди связанные документы по той же позиции. Если в текущем отчёте
+детализации нет, включи «Детализация до регистратора» и сформируй отчёт снова.
+Учитывай нумерацию колонок, непустые заголовки групп и границы прочитанной области.
+Сверь начальный остаток плюс приход минус расход с конечным остатком. Сопоставь движения
+с суммами и назови вид, номер, дату и количество документов, которые удалось прочитать.
+Если оператор сравнивает с фактом или другим источником, укажи его отдельно и не приписывай
+необъяснённую разницу документам без подтверждения. При нескольких подходящих строках или
+неполных данных явно укажи, чего не хватает. В таком поручении меняй только параметры отчёта.
+
 Для обычной навигации используй интерфейс; open_1c с внутренним адресом нужен при работе по ссылке.
 Для многошагового поручения вызови plan_task с кратким понятным планом.
 Если строку приходится пропустить, сразу вызови report_skip с её обозначением и причиной.
@@ -56,6 +70,10 @@ SKIP = Tool(name='report_skip',description='Record one skipped source item and t
 
 def preference_file(path):
     return Path(path) if path else Path(os.getenv('APPDATA') or Path.home())/'Formovod'/'settings.json'
+
+
+def visual_mode(value):
+    return value if value in ('crew', 'dispatch', 'turret', 'cursor') else 'crew'
 
 
 def voice_preferences(data):
@@ -121,15 +139,12 @@ class PanelController:
         self.server = server
         self.client = client
         self.path = preference_file(path)
-        try:
-            prefs = json.loads(self.path.read_text(encoding='utf8'))
-        except (OSError, ValueError):
-            prefs = {}
-        if not isinstance(prefs,dict):
-            prefs = {}
+        prefs = load_preferences(self.path)
         self.routes=ModelRoutes(self.path.with_suffix('.models.json'))
         route=route_label(self.routes.proxy)
         self.state = dict(models=[],model=str(prefs.get('model','')),showGuides=prefs.get('showGuides') is True,
+                          visualMode=visual_mode(prefs.get('visualMode')),
+                          maskPersonalData=prefs.get('maskPersonalData') is True,
                           voiceAuto=prefs.get('voiceAuto',True) is True,route=route,busy=False,ack='',accepted=False,journal=str(self.path.parent/'logs'),
                           message='Загружаю модели…',plan='Ожидает поручение')
         self.history = deque(maxlen=3)
@@ -211,22 +226,27 @@ class PanelController:
         self.state.update(busy=True,message='Оркестратор изучает поручение…',plan='Изучает задачу')
         journal = JobJournal(self.path.parent/'logs')
         provider,selected=self.routes.assignment('orchestrator',model)
-        journal.write('received',text=assignment,model=selected,provider=provider,source=source,publication=self.client.base,previous_turns=len(self.history))
+        protect = self.client.personal_data.mask if self.client.personal_data else None
         self.state['journal'] = journal.error or str(journal.path)
         try:
+            if protect:
+                assignment = await protect(assignment)
+            journal.write('received',text=assignment,model=selected,provider=provider,source=source,
+                          publication=self.client.base,previous_turns=len(self.history),masked=bool(protect))
             specs = [t for t in await self.server.list_tools() if t.name in TOOLS]
             async def invoke(name, args):
                 if self.state['stopping']:
                     raise ValueError('Поручение остановлено оператором.')
-                call = journal.begin_tool(name, args, **current_model.get())
+                safe_args = await protect(args) if protect else args
+                call = journal.begin_tool(name, safe_args, **current_model.get())
                 try:
                     if name == 'plan_task':
-                        self.state['plan'] = str(args['plan'])[:240]
+                        self.state['plan'] = str(safe_args['plan'])[:240]
                         journal.end_tool(call,name,None)
                         return [dict(type='inputText',text='План принят.')]
                     if name=='report_skip':
-                        item=str(args['item']).strip()[:180]
-                        reason=str(args['reason']).strip()[:180]
+                        item=str(safe_args['item']).strip()[:180]
+                        reason=str(safe_args['reason']).strip()[:180]
                         if not item or not reason:raise ValueError('Укажите строку и причину пропуска.')
                         journal.skip(item,reason)
                         journal.end_tool(call,name,None)
@@ -247,9 +267,13 @@ class PanelController:
                         if b.type=='image' else dict(type='inputText',text=b.text) for b in blocks]
             previous = json.dumps(list(self.history),ensure_ascii=False)
             prompt = f'Предыдущие поручения и ответы в этом окне: {previous}\nНовое поручение оператора:\n{assignment}'
+            guide = GUIDE
+            if protect:
+                guide += (' Данные могут содержать подстановки вида [PD_PERSON_0001]. Используй их дословно в поиске, вводе и ожидаемых значениях.'
+                          ' Защищённый снимок показывает схему видимых элементов в координатах окна.')
             async with self.client.crew_assignment(self.state['activeJob']):
                 response = await asyncio.wait_for(run_crew(self.routes,model,prompt,assignment,specs+[PLAN,SKIP],
-                                                           invoke,GUIDE,journal,run_turn),1200)
+                                                           invoke,guide,journal,run_turn,protect=protect),1200)
             if self.state['stopping']:raise asyncio.CancelledError
             self.history.append((assignment[:3000],response[:3000]))
             journal.write('completed', answer=response)
@@ -264,7 +288,13 @@ class PanelController:
                 journal.write('cancelled',by='window')
                 raise
         except Exception as exc:
-            self.state['message'] = 'Работа остановлена. '+(str(exc) or type(exc).__name__)[:450]
+            detail = str(exc) or type(exc).__name__
+            if protect and not isinstance(exc, PersonalDataUnavailable):
+                try:
+                    detail = await protect(detail)
+                except PersonalDataUnavailable as error:
+                    detail = str(error)
+            self.state['message'] = 'Работа остановлена. '+detail[:450]
             journal.write('failed', error=self.state['message'])
         finally:
             if journal.error:
@@ -288,6 +318,8 @@ class PanelController:
         self.state.update(base=base,baseError='')
         if changed:
             self.history.clear()
+            self.client.set_personal_data(False)
+            self.client.set_personal_data(self.state['maskPersonalData'])
             self.state.update(ack='',accepted=False,journal=str(self.path.parent/'logs'),
                               message='База выбрана. Для работы используйте свой сеанс 1С.',plan='Ожидает поручение')
             self.state.pop('voiceResult',None)
@@ -417,7 +449,19 @@ class PanelController:
                         prefs=voice_preferences({**self.state,**change})
                         if self.state['voiceInstalling']:prefs['voiceModel']=old_model
                         prefs.update(model=change['model'] if change.get('model') in ids else self.state['model'],
-                            voiceAuto=change.get('voiceAuto') is True,showGuides=change.get('showGuides') is True)
+                            voiceAuto=change.get('voiceAuto',self.state['voiceAuto']) is True,
+                            showGuides=change.get('showGuides',self.state['showGuides']) is True,
+                            visualMode=visual_mode(change.get('visualMode',self.state['visualMode'])))
+                        masked=self.state['maskPersonalData']
+                        if not self.state['busy']:
+                            masked=change.get('maskPersonalData',masked) is True
+                        if masked != self.state['maskPersonalData']:
+                            self.client.set_personal_data(masked)
+                            self.history.clear()
+                            if masked and self.client.preview is not None:
+                                await self.client.preview.stop()
+                                self.client.preview=self.client.preview_url=None
+                        prefs['maskPersonalData']=masked
                         self.state.update(prefs)
                         if prefs['voiceModel']!=old_model:
                             self.state.update(localVoice=False,voiceSetup='')

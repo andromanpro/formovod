@@ -1,4 +1,5 @@
-({query, limit, offset = 0, kind = '', bounds = false, position = null, targetRef = null, read = null}) => {
+({query, limit, offset = 0, kind = '', bounds = false, position = null, targetRef = null,
+  read = null, report = null}) => {
   const state = window.__testpilotVisualMcp ??= {
     prefix: Math.random().toString(36).slice(2, 10), next: 0, nodes: new WeakMap(),
   };
@@ -46,10 +47,12 @@
     const valid = Boolean(recorded?.ref === targetRef && formovodTargetIsExposed(node,visibleBox(node),true) &&
       (!recorded.row || recorded.row === rowAddress(node)) &&
       (!recorded.command || recorded.command === commandIdentity(node)));
+    if (report) return valid && node.matches('.moxelContainer') ? readReport(node, report) : null;
     if (!read) return valid;
     if (!valid) return null;
     const {actor, expected} = read;
     const value = (node.matches('input[type=checkbox], input[type=radio]') ? String(node.checked) :
+      node.matches('.checkbox[id]') ? String(node.classList.contains('select')) :
       node.matches('input, textarea, select') ? node.value : node.innerText || node.title || '').trim();
     const normalize = text => text.trim().replace(/\s+/gu, ' ');
     const matches = expected === null ? null : normalize(value) === normalize(expected);
@@ -58,6 +61,43 @@
       note: matches === null ? 'прочитано' : matches ? 'совпало' : 'расхождение',
     }}));
     return {value: value.slice(0, 500), matches};
+  }
+  function readReport(node, {fromRow}) {
+    const source = {activeTab: labelOf(document.querySelector('.openedItem.select, .openedItem[aria-selected=true]') ?? node),
+      scope: 'rendered_window'};
+    const progress = node.querySelector(':scope > .stateWindowSupport');
+    if (progress && visible(progress)) return {...source, state:'loading', rows:[]};
+    const rows = new Map();
+    for (const frame of node.querySelectorAll(':scope > .moxelDiv > iframe, :scope > .moxelFixedDiv > iframe')) {
+      if (!visible(frame)) continue;
+      const body = frame.contentDocument?.body;
+      if (!body) continue;
+      for (const row of body.querySelectorAll('div[y]')) {
+        const index = row.getAttribute('y');
+        if (!/^\d+$/u.test(index)) continue;
+        for (const cell of row.querySelectorAll(':scope > div[x]:not(.mxl_dc)')) {
+          const column = cell.getAttribute('x');
+          if (!/^\d+$/u.test(column)) continue;
+          const rowNumber = Number(index) + 1, colNumber = Number(column) + 1;
+          const entry = rows.get(rowNumber) ?? new Map();
+          const value = cell.innerText.replace(/\s+/gu, ' ').trim().slice(0, 500);
+          if (!value && cell.getAttribute('d') !== 't') continue;
+          const earlier = entry.get(colNumber);
+          if (earlier && value && earlier !== value) {
+            return {...source, state:'refreshing', rows:[]};
+          }
+          if (!earlier) entry.set(colNumber, value);
+          rows.set(rowNumber, entry);
+        }
+      }
+    }
+    const numbers = [...rows.keys()].sort((a,b) => a-b);
+    if (!numbers.length) return {...source, state:'no_rendered_rows', rows:[]};
+    const selected = numbers.filter(number => number >= fromRow &&
+      [...rows.get(number).values()].some(value => value.toLocaleLowerCase('ru-RU').includes(wanted)));
+    return {...source, state:'ready', firstRenderedRow:numbers[0], lastRenderedRow:numbers.at(-1),
+      rows:selected.slice(0, limit).map(number => ({row:number, cells:Object.fromEntries(rows.get(number))})),
+      moreInWindow:selected.length > limit};
   }
   const dialogs = [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],.cloud.panelsBorder[id^=ps][id$=win]')]
     .filter(visible);
@@ -121,6 +161,20 @@
       ...(node.disabled || node.getAttribute('aria-disabled') === 'true' ? {disabled:true} : {}),
       ...(node.readOnly || node.getAttribute('aria-readonly') === 'true' ? {readonly:true} : {}),
     });
+  }
+  for (const node of document.querySelectorAll('.checkbox[id]:not(input)')) {
+    if (node.closest('[id^=authWindow]')) continue;
+    const name = node.id.replace(/^form\d+_/, '');
+    const field = node.closest('.field[id]');
+    const title = field && document.getElementById(field.id + '#title_text');
+    const setting = node.id.endsWith('Использование') &&
+      document.getElementById(node.id.replace(/Использование$/u, 'Значение'));
+    const label = clean(setting?.innerText || title?.innerText || labelOf(node) || name);
+    const checked = node.classList.contains('select');
+    add(node, {kind:'field', label, name, fieldType:'checkbox', value:String(checked), checked});
+  }
+  for (const node of document.querySelectorAll('.moxelContainer:has(> .moxelDiv > iframe)')) {
+    add(node, {kind: 'report', label: 'Табличный документ', name: node.id.replace(/^form\d+_/, '')});
   }
   for (const grid of document.querySelectorAll('.gridContent')) {
     if (!visible(grid)) continue;

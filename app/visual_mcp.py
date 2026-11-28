@@ -1,6 +1,7 @@
 """Local visual MCP for operating a 1C web client through a managed Chromium tab."""
 import argparse
 import asyncio
+import base64
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 import json
@@ -14,10 +15,12 @@ from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP, Image
+from mcp.types import TextContent
 from playwright.async_api import async_playwright
 
 from live_preview import LivePreview
 from publications import publication,in_publication,ONE_C_META
+from personal_data import PersonalData, PersonalDataUnavailable, SCREEN, load_preferences
 
 
 HERE = Path(__file__).resolve().parent
@@ -30,7 +33,7 @@ Key = Literal['Enter', 'Tab', 'Shift+Tab', 'Control+s', 'Control+f', 'Escape', '
               'F2', 'F4', 'Shift+F4', 'Control+Shift+F4', 'F6', 'F9',
               'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
               'Home', 'End', 'Control+Home', 'Control+End', 'PageUp', 'PageDown', 'Backspace', 'Delete']
-Kind = Literal['button', 'tab', 'section', 'link', 'option', 'field', 'table', 'cell']
+Kind = Literal['button', 'tab', 'section', 'link', 'option', 'field', 'table', 'cell', 'report']
 MouseAction = Literal['click', 'double_click', 'right_click', 'hover']
 
 
@@ -52,6 +55,14 @@ class WebClient:
         self.brigade = getattr(args, 'brigade', False) or self.panel_mode
         self.live_gestures = self.brigade and not getattr(args, 'brigade_demo', False)
         self.panel = None
+        self.personal_data = None
+        self.set_personal_data(load_preferences(getattr(args,'settings',None)).get('maskPersonalData') is True)
+
+    def set_personal_data(self, enabled):
+        if not enabled:
+            self.personal_data = None
+        elif self.personal_data is None:
+            self.personal_data = PersonalData()
 
     async def start(self):
         if self.tab is not None and not self.tab.is_closed():
@@ -81,7 +92,7 @@ class WebClient:
             scripts = ['local-dictation.js', 'panel.js'] if self.panel_mode else []
             if self.live_gestures:
                 scripts += ['impact.js', 'inspection.js', 'crew-motion.js']
-            metadata['content_scripts'][0]['js'][:0] = scripts + ['brigade.js']
+            metadata['content_scripts'][0]['js'][:0] = scripts + ['brigade-turret.js', 'brigade-visuals.js', 'brigade.js']
             metadata['web_accessible_resources'] = [{
                 'resources': ['brigade-assets/*.png','brigade-assets/leader-console-*.webp'],
                 'matches': ['http://*/*','https://*/*'] if self.panel_mode else [f'{url.scheme}://{host}/*'],
@@ -192,8 +203,8 @@ class WebClient:
         if reply and not reply.ok:raise ValueError(f'Публикация вернула HTTP {reply.status}.')
         if self.panel:
             self.panel.start()
-        login = page.locator('#authWindow_basic_login')
-        open_tab = page.locator('.openedItem')
+        login = page.locator('#authWindow_basic_login:visible')
+        open_tab = page.locator('.openedItem:visible')
         await login.or_(open_tab.first).first.wait_for(timeout=140000)
         if await login.is_visible():
             user = (os.environ.get('ONEC_VISUAL_USER','') if self.base==self.initial_base and
@@ -211,7 +222,7 @@ class WebClient:
             (!brigade || document.getElementById('formovod-brigade-dock'))
         )""", arg=self.brigade, timeout=30000)
         state = await self.inspect('', 18)
-        if self.args.preview or getattr(self.args, 'workspace', False):
+        if self.personal_data is None and (self.args.preview or getattr(self.args, 'workspace', False)):
             if self.preview is None:
                 preview = LivePreview(workspace=getattr(self.args, 'workspace', False))
                 try:
@@ -316,6 +327,7 @@ class WebClient:
             label = await node.evaluate_all(r"""nodes => {
                 if (nodes.length !== 1) return null;
                 const element = nodes[0];
+                if (element.matches('.moxelContainer')) return 'Табличный документ';
                 const field = element.closest('.field[id]');
                 const fieldLabel = field && document.getElementById(field.id + '#title_text');
                 const row = element.closest('.gridLine[rowindex]');
@@ -390,8 +402,33 @@ def server_for(args, *, client=None, log_external=False):
         journal=None
         journal_base=None
 
+        async def protected_call(self, name, arguments):
+            privacy = client.personal_data
+            if privacy is None:
+                return await super().call_tool(name, arguments)
+            try:
+                result = await super().call_tool(name, privacy.tool_arguments(name, arguments))
+            except PersonalDataUnavailable:
+                raise
+            except Exception as exc:
+                raise ValueError(await privacy.mask(str(exc))) from None
+            if isinstance(result, tuple):
+                protected = await privacy.mask(result[1])
+                return [TextContent(type='text',text=json.dumps(protected,ensure_ascii=False))], protected
+            # Only screenshot_1c can return images and it produces a protected
+            # image itself. Reject other opaque content rather than forwarding it.
+            protected = []
+            for block in result:
+                if block.type == 'text':
+                    protected.append(TextContent(type='text',text=await privacy.mask(block.text)))
+                elif block.type == 'image' and name == 'screenshot_1c':
+                    protected.append(block)
+                else:
+                    raise ValueError('Защищённый режим не поддерживает этот тип результата.')
+            return protected
+
         async def call_tool(self,name,arguments):
-            if not log_external or client.assignment.get():return await super().call_tool(name,arguments)
+            if not log_external or client.assignment.get():return await self.protected_call(name,arguments)
             from panel_host import preference_file
             from panel_journal import JobJournal
             if self.journal is None or self.journal_base!=client.base:
@@ -399,10 +436,11 @@ def server_for(args, *, client=None, log_external=False):
                 self.journal_base=client.base
                 self.journal.write('received',source='mcp',publication=client.base,text='Сеанс внешнего MCP-клиента')
             journal=self.journal
-            call=journal.begin_tool(name,arguments)
+            safe_arguments=await client.personal_data.mask(arguments) if client.personal_data else arguments
+            call=journal.begin_tool(name,safe_arguments)
             token=client.call_base.set(client.base)
             try:
-                result=await super().call_tool(name,arguments)
+                result=await self.protected_call(name,arguments)
                 if name=='open_1c' and self.journal is journal and self.journal_base is None and client.base:
                     self.journal_base=client.base
                     journal.write('publication_selected',publication=client.base)
@@ -422,6 +460,7 @@ def server_for(args, *, client=None, log_external=False):
     server = LoggedMCP('Formovod', instructions=(
         'Operate the configured 1C web client. Read the active window and discover actions with inspect_1c. '
         'Prefer named refs for actions. Reinspect after changes. Use scroll_1c for more visible rows. '
+        'Use read_report_1c to read the rendered window of a generated spreadsheet report (kind report). '
         'When a control has no name, take a screenshot and use inspect_at_1c before mouse_1c. '
         'Use read_1c with '
         'the expected value from the user or source to verify each filled field on the actual form. '
@@ -462,6 +501,36 @@ def server_for(args, *, client=None, log_external=False):
         async with client.check_lock:
             pt = await client.validate_position(x, y)
             return await client.inspect('', 0, position=pt)
+
+    @server.tool(structured_output=True)
+    async def read_report_1c(ref: str, query: str = '', from_row: int = 1, limit: int = 16) -> Payload:
+        """Read rendered rows of a 1C spreadsheet report found by inspect_1c(kind='report').
+
+        Row and column numbers are one-based. query matches text within cells; omit it to read
+        headings, group labels and adjacent rows. Scroll the report for other rows or columns.
+        limit is capped at 40; use from_row to continue.
+        An empty result covers only the rendered window. Waits briefly for a refreshing report.
+        """
+        if from_row < 1:
+            raise ValueError('Укажите номер строки от 1.')
+        limit = max(1, min(40, limit))
+        async with client.check_lock:
+            await client.require_running()
+            _, node = await client.target(ref)
+            if not await node.evaluate("element => element.matches('.moxelContainer')"):
+                raise ValueError('Нужен ref табличного документа из inspect_1c(kind=report).')
+            async with client.activity('check', 'read', ref, node, 'Читает строки отчёта'):
+                deadline = asyncio.get_running_loop().time() + 4
+                while True:
+                    observation = await client.page().evaluate(SURFACE, {
+                        'query': query[:160], 'limit': limit, 'targetRef': ref, 'report': {'fromRow': from_row},
+                    })
+                    if observation is None:
+                        raise ValueError('Отчёт закрылся или сместился. Осмотрите форму снова.')
+                    if observation['state'] not in ('loading','refreshing') or asyncio.get_running_loop().time() >= deadline:
+                        break
+                    await asyncio.sleep(.25)
+            return {'ref': ref, 'publication': client.base, **observation}
 
     @server.tool(structured_output=True)
     async def mouse_1c(x: int, y: int, action: MouseAction = 'click', actor: Actor = 'entry') -> Payload:
@@ -672,16 +741,36 @@ def server_for(args, *, client=None, log_external=False):
 
     @server.tool()
     async def screenshot_1c() -> Image:
-        """Show the actual tab with the live overlay."""
+        """Show the current viewport. Protected mode renders the masked controls at their coordinates."""
         async with client.check_lock:
-            return Image(data=await client.page().screenshot(type='png', timeout=6500), format='png')
+            if client.personal_data is None:
+                return Image(data=await client.page().screenshot(type='png', timeout=6500), format='png')
+            snapshot = await client.inspect('', 700, bounds=True)
+            protected = await client.personal_data.mask({key:snapshot[key] for key in ('viewport','items')})
+            page = client.page()
+            channel = await client.browser.new_cdp_session(page)
+            try:
+                tree = await channel.send('Page.getFrameTree')
+                world = await channel.send('Page.createIsolatedWorld',{
+                    'frameId':tree['frameTree']['frame']['id'],'worldName':'formovod-protected-screenshot',
+                })
+                result = await channel.send('Runtime.evaluate',{
+                    'contextId':world['executionContextId'],
+                    'expression':f'({SCREEN})({json.dumps(protected,ensure_ascii=True)})','returnByValue':True,
+                })
+                if result.get('exceptionDetails') or result.get('result',{}).get('type') != 'string':
+                    raise ValueError('Не удалось построить защищённую схему формы.')
+                return Image(data=base64.b64decode(result['result']['value'],validate=True), format='png')
+            finally:
+                await channel.detach()
 
     @server.tool(structured_output=True)
     async def close_1c() -> Payload:
         """Close the managed browser. If recording was enabled, return the video file."""
         async with client.lock, client.check_lock:
             if client.call_base.get() not in (None,client.base):raise ValueError('Активная база сменилась.')
-            return {'state': 'closed', 'recording': await client.stop()}
+            recording = await client.stop()
+            return {'state':'closed','recording': recording if client.personal_data is None else None}
 
     if getattr(args, 'brigade_demo', False):
         @server.tool(structured_output=True)

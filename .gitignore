@@ -8,3 +8,11 @@ __pycache__/
 *.jsonl
 logs/
 settings*.json
+Поставки/
+studio/
+animation-lab/
+*.mp4
+*.webm
+*.mp3
+*.wav
+*.zip

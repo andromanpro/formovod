@@ -22,7 +22,7 @@ time{font:13px Consolas,monospace;color:#bfb6a6}.kind{color:#efc389;font-weight:
 const files=document.querySelector('#files'),events=document.querySelector('#events'),statusLine=document.querySelector('#status'),more=document.querySelector('#more');
 let offset=0,epoch=0,pending=false,hasMore=false;
 const names={received:'Поручение получено',tool_start:'Вызов',tool_done:'Результат',tool_error:'Ошибка',item_skipped:'Пропуск',tool_interrupted:'Действие прервано',cancelled:'Поручение остановлено',completed:'Поручение выполнено',failed:'Поручение завершилось с ошибкой'};
-const operations={inspect_1c:'Осмотр формы',read_1c:'Чтение поля',type_1c:'Ввод значения',click_1c:'Нажатие',
+const operations={inspect_1c:'Осмотр формы',read_1c:'Чтение поля',read_report_1c:'Чтение отчёта',type_1c:'Ввод значения',click_1c:'Нажатие',
   press_1c:'Клавиша',scroll_1c:'Прокрутка',screenshot_1c:'Снимок формы',read_workbook:'Чтение книги Excel',open_1c:'Открытие 1С',close_1c:'Закрытие 1С'};
 Object.assign(names,{role_start:'Роль приступила',role_done:'Роль завершила работу',role_interrupted:'Работа роли прервана',model_usage:'Ответ модели'});
 function reset(){epoch++;offset=0;pending=false;hasMore=false;events.replaceChildren();more.hidden=true}

@@ -4,3 +4,4 @@
 *.webp binary
 *.xlsx binary
 *.gif binary
+app/extension/brigade-turret.js linguist-generated=true whitespace=-blank-at-eol

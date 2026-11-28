@@ -59,12 +59,12 @@
       if(Math.abs(b.x-a.x)>1)role.facingRight=b.x>a.x;
       return t>=track.length-.01;
     }
-    function move(role,goal,rail,direction,rate,unit) {
+    function move(role,goal,rail,direction,rate,unit,skin=null) {
       let track=walks.get(role.key);
       const settle=4;
       if(track){
         const done=position(role,track);
-        if(done || track.direction!==direction || distance(track.end,goal)>settle || track.unit!==unit) {
+        if(done || track.direction!==direction || distance(track.end,goal)>settle || track.unit!==unit || track.skinWidth!==skin?.width) {
           dispose(walks,role.key);track=null;
         }
       }
@@ -79,7 +79,8 @@
         }
         role.direction=direction;
         const length=path.at(-1).at,duration=Math.max(160,length/.5);
-        const s=sprite(parent,asset('walk-cycle'),104*unit,120*unit,16,3,52*unit,112*unit);
+        const s=skin ? sprite(parent,skin.url,skin.width,skin.height,4,2,skin.footX,skin.footY) :
+          sprite(parent,asset('walk-cycle'),104*unit,120*unit,16,3,52*unit,112*unit);
         const travel=s.mover.animate(path.map(pt=>({transform:transform(pt.x,pt.y),offset:pt.at/length})),
           {duration,fill:'forwards',easing:'linear'});
         let right=!!role.facingRight;
@@ -89,19 +90,22 @@
           return {transform:'scaleX('+(right?-1:1)+')',offset:pt.at/length,easing:'steps(1,end)'};
         });
         const face=s.facing.animate(turns,{duration,fill:'forwards'});
-        const start=row[role.key]*16;
+        const count=skin ? 4 : 16, start=skin ? 0 : row[role.key]*16;
         // Bound the feet to the same trip as the mover, including when the page
         // cannot run another animation frame to acknowledge arrival.
         const strideMs=2*Math.PI*23*duration/length;
-        const gait=s.cycle(Array.from({length:17},(_,i)=>start+i%16),strideMs);
+        const gait=s.cycle(Array.from({length:count+1},(_,i)=>start+i%count),strideMs);
         gait.effect.updateTiming({iterations:duration/strideMs,fill:'forwards'});
         const scale=unit*.16,[fx,fy]=role.feet[0];
-        const idle=element(s.body,`left:${-fx*scale}px;top:${-fy*scale}px;width:${543*scale}px;height:${724*scale}px;`+
+        const idle=skin ? element(s.body,`left:${-skin.footX}px;top:${-skin.footY}px;width:${skin.width}px;height:${skin.height}px;`+
+          `background:url("${skin.url}") 0 100%/400% 200% no-repeat;opacity:0`) :
+          element(s.body,`left:${-fx*scale}px;top:${-fy*scale}px;width:${543*scale}px;height:${724*scale}px;`+
           `background:url("${role.image.src}") 0 0/400% 100% no-repeat;opacity:0`);
         const landing={duration,fill:'forwards',easing:'steps(1,end)'};
         const stopFeet=s.clip.animate([{opacity:1},{opacity:0}],landing);
         const plantFeet=idle.animate([{opacity:0},{opacity:1}],landing);
-        track={mover:s.mover,animations:[travel,face,gait,stopFeet,plantFeet],end:{x:goal.x,y:goal.y},unit,length,duration,path,direction};
+        track={mover:s.mover,animations:[travel,face,gait,stopFeet,plantFeet],end:{x:goal.x,y:goal.y},
+          unit,skinWidth:skin?.width,length,duration,path,direction};
         walks.set(role.key,track);
       }
       setRate(track,rate);
@@ -143,17 +147,18 @@
       }
       return place(track,goal.hitX,goal.hitY,goal.flip,rate);
     }
-    function stance(role,goal,frame,unit,rate){
+    function stance(role,goal,frame,unit,rate,skin=null){
       const key=role.key;
       let track=holds.get(key);
-      if(track && (track.kind!=='stance' || track.frame!==frame || track.unit!==unit)){
+      if(track && (track.kind!=='stance' || track.frame!==frame || track.unit!==unit || track.skinWidth!==skin?.width)){
         dispose(holds,key);track=null;
       }
       if(!track){
-        const [fx,fy]=role.feet[frame];
-        const s=sprite(parent,role.image.src,543*unit,724*unit,4,1,fx*unit,fy*unit);
-        s.atlas.style.transform=transform(-543*unit*frame,0);
-        track={...s,kind:'stance',frame,unit,animations:[breathe(s.body,2100)]};
+        const [fx,fy]=skin ? [skin.footX,skin.footY] : role.feet[frame].map(value=>value*unit);
+        const width=skin?.width ?? 543*unit, height=skin?.height ?? 724*unit;
+        const s=sprite(parent,skin?.url ?? role.image.src,width,height,4,skin ? 2 : 1,fx,fy);
+        s.atlas.style.transform=transform(-width*(frame%4),-height*Math.floor(frame/4));
+        track={...s,kind:'stance',frame,unit,skinWidth:skin?.width,animations:[breathe(s.body,2100)]};
         holds.set(key,track);
       }
       return place(track,goal.x,goal.y,goal.faceRight,rate);
@@ -211,7 +216,7 @@
       if(rest.position!==transformCSS){rest.rig.style.transform=transformCSS;rest.position=transformCSS}
       return rest.reveal.currentTime>=rest.delay;
     }
-    return {move,hold,stance,smoking,reset,
+    return {move,hold,stance,smoking,reset,hide(key){dispose(walks,key);dispose(holds,key)},
       begin(){for(const track of holds.values())track.seen=false},
       end(){for(const [key,track] of holds)if(!track.seen)dispose(holds,key)}
     };

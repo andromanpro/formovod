@@ -12,22 +12,24 @@ from model_routes import ROLES
 INSPECT={'inspect_1c','inspect_at_1c','screenshot_1c','list_workbooks','read_workbook'}
 WRITE={'open_1c','click_1c','press_1c','type_1c','mouse_1c','scroll_1c','point_1c'}
 MEMBER_TOOLS={'architect':INSPECT|{'plan_task'},'worker1':INSPECT|WRITE|{'report_skip'},
-              'worker2':INSPECT|WRITE|{'report_skip'},'checker':INSPECT|{'read_1c','report_skip'}}
+              'worker2':INSPECT|WRITE|{'report_skip'},'checker':INSPECT|{'read_1c','read_report_1c','report_skip'}}
 ACTORS={'worker1':'entry','worker2':'quote','checker':'check'}
 current_model=ContextVar('formovod_role_model',default={})
 
 
 def owner(name,args):
     if name=='plan_task':return 'architect'
-    if name=='read_1c':return 'checker'
+    if name in ('read_1c','read_report_1c'):return 'checker'
     if name in WRITE:
         return 'worker2' if args.get('actor') in ('contract','quantity','product','gtd','quote') else 'worker1'
 
 
-async def run_crew(routes,codex_model,prompt,assignment,specs,invoke,guide,journal,codex_runner):
+async def run_crew(routes,codex_model,prompt,assignment,specs,invoke,guide,journal,codex_runner,protect=None):
     assigned={r for r,v in routes.roles.items() if r!='orchestrator' and v['provider']!='inherit'}
     locks={r:asyncio.Lock() for r in assigned}
     async def turn(role,text,tools,callback,instructions):
+        if protect:
+            text = await protect(text)
         provider,model=routes.assignment(role,codex_model)
         journal.write('role_start',role=ROLES[role],provider=provider,model=model)
         token=current_model.set(dict(role=ROLES[role],provider=provider,model=model))
@@ -46,7 +48,7 @@ async def run_crew(routes,codex_model,prompt,assignment,specs,invoke,guide,journ
             raise
         finally:current_model.reset(token)
         journal.write('role_done',role=ROLES[role],provider=provider,model=model)
-        return answer
+        return await protect(answer) if protect else answer
 
     async def orchestrate(name,args):
         if name!='delegate_role':

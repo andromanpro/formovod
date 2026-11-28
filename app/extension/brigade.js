@@ -89,6 +89,23 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
 .send-row { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 7px; margin-top: 7px; }
 .send { min-height: 39px; border: 1px solid #a5783a; border-radius: 7px; color: #2c1a08; background: linear-gradient(#ffdc94, #dda350); font-weight: 750; box-shadow: inset 0 1px #fff4c2, 0 2px 5px #0008; }
 .send:not(:disabled):hover { background: linear-gradient(#ffe2a5, #edb264); }
+      .visual-stage{display:none;margin:0 0 9px;padding:6px 9px}
+      .dispatch-stage{padding:0;overflow:hidden}
+      .dispatch-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 9px;padding:8px 10px}
+      .dispatch-heading strong{font:600 15px var(--engraved);color:#ffe1a9}
+      .dispatch-status{font-size:11px;color:#d5c2a4}
+      .dispatch-art{aspect-ratio:3/2;background:#252018 url('${asset('orchestrator-dispatch')}') 0 0/200% 300% no-repeat;border-top:1px solid #7c6748}
+      .optics{position:relative;margin:auto;width:156px;max-width:100%;aspect-ratio:1;background:url('${asset('turret-fallback')}') center/contain no-repeat}
+      .turret-lens{position:absolute;width:1px;height:1px;left:31%;top:39%}
+      .optics canvas{display:none;width:100%;height:100%}
+      .optics[data-renderer='webgl']{background:none}.optics[data-renderer='webgl'] canvas{display:block}
+      .turret-status{min-height:2.5em;margin:4px 1px;color:#f0dbc0;font-size:12px;overflow-wrap:anywhere}
+      .turret-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#ffbf67}
+      .turret-legend span+span{color:#7de4c7}
+      :host([data-visual-mode='dispatch']) .dispatch-stage,:host([data-visual-mode='turret']) .turret-stage{display:block}
+      :host([data-visual-mode='dispatch']) [data-console='chief'],
+      :host([data-visual-mode='dispatch']) .actor[data-role='quote']:not([data-participating]),
+      :host([data-visual-mode='turret']) :is(.lead,.actors,.speed){display:none}
       :host{position:fixed;top:var(--fv-top);right:var(--fv-left);bottom:var(--fv-bottom);width:var(--fv-side);z-index:2147483646;color-scheme:dark;font:14px 'Segoe UI',sans-serif;color:#f7ebd9;--engraved:'Bahnschrift','Segoe UI',sans-serif;--graphite:url('${asset('graphite')}')}
       :host::before{content:'';position:fixed;inset:var(--fv-edge);border:1px solid #9c7e5a;border-radius:17px;box-shadow:inset 0 2px 1px #dfbe8e70,inset 0 0 0 4px #17130e,0 0 0 3px #161411,0 12px 36px #0009;pointer-events:none}
       *{box-sizing:border-box}
@@ -99,13 +116,19 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       .actor small{display:block;margin-top:2px;color:#c7b89f;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.actor small:empty{display:none}
       .result{font-size:12px;color:#e6cfaa;margin:9px 2px 0;line-height:1.35}.result:empty{display:none}
       #mic{display:grid;place-items:center;min-width:0;padding:4px;color:#ffd38a}
-      @media(max-height:820px){.house{width:60px}.actor{grid-template-columns:60px minmax(0,1fr)}.actors{gap:6px}.panel{padding-top:12px}.orchestrator{min-height:51px}}
+      @media(max-height:820px){.house{width:60px}.dispatch-art{max-width:246px;margin:auto}.actor{grid-template-columns:60px minmax(0,1fr)}.actors{gap:6px}.panel{padding-top:12px}.orchestrator{min-height:51px}}
       @media(max-width:780px){.header{height:42px;padding:0 2px}.title span{display:none}.title strong{font-size:23px}.transport{gap:3px}.transport .metal{min-height:30px;padding:3px}.panel{padding:12px 5px 6px}.orchestrator{grid-template-columns:1fr}.lever{display:none}.house{width:36px}.actor{grid-template-columns:36px minmax(0,1fr);padding-left:2px;gap:4px}.actor strong{font-size:13px}.architect span{white-space:normal}.composer{padding:5px}}
+      @media(max-width:620px){.transport select{max-width:30vw}.title strong{font-size:18px}}
 </style><header class="header"><div class="title"><strong>Формовод</strong><span>Рабочая область</span></div>
-       <div class="transport"><select class="metal" aria-label="Отображение агентов"><option value="crew">Бригада</option><option value="cursor">Курсоры</option></select>
+       <div class="transport"><select class="metal" aria-label="Отображение агентов"><option value="crew">Бригада</option><option value="dispatch">Пульт бригады</option><option value="turret">Турель</option><option value="cursor">Курсоры</option></select>
        <button class="metal" type="button" id="pause">Пауза</button><button class="metal" type="button" id="reset" title="Сбросить подсветку" aria-label="Сбросить подсветку">Сбросить</button></div></header><section class="panel">
       <details class="lead panel-block" data-console="chief"><summary class="orchestrator"><div><strong>Оркестратор</strong><p id="owner">Ожидает действий MCP</p></div><div class="lever" aria-hidden="true"><span></span></div></summary><div class="lead-console" role="img" aria-label="Оркестратор за диспетчерским пультом"></div></details>
       <details class="lead panel-block" data-console="architect"><summary class="architect"><strong>Архитектор</strong><span>Цель → Ввод → Сверка</span></summary><div class="lead-console" role="img" aria-label="Архитектор у чертёжного пульта"></div></details>
+      <div class="dispatch-stage visual-stage panel-block">
+        <div class="dispatch-heading"><strong>Оркестратор</strong><span class="dispatch-status">На связи</span></div>
+        <div class="dispatch-art" role="img" aria-label="Оркестратор за пультом" data-gesture="idle"></div></div>
+      <div class="turret-stage visual-stage panel-block"><div class="optics" role="img" aria-label="Оптическая турель"><i class="turret-lens"></i><canvas aria-hidden="true"></canvas></div>
+        <div class="turret-legend"><span>● Ввод</span><span>✓ Сверка</span></div><p class="turret-status">Ожидает действия MCP</p></div>
       <div id="actors" class="actors"></div>
       <div class="speed"><label for="rate">Скорость</label><input id="rate" type="range" min="0.5" max="3" step="0.25" value="1"><output id="rate-output" for="rate">1×</output></div>
       <form class="composer panel-block" hidden><label for="task">Поручение</label><textarea rows="2" id="task">Заполни и сверь позиции</textarea>
@@ -130,6 +153,10 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
     const mode = $('select');
     const speed = $('#rate');
     const actors = new Map();
+    const visuals = globalThis.createFormovodVisuals?.(ctx, shadow, overlay, redraw, signal);
+    const dispatch = () => mode.value === 'dispatch';
+    const showsCrew = () => mode.value === 'crew' || dispatch();
+    visuals?.mode(mode.value);
     const impact = globalThis.createFormovodImpact?.(asset,redraw);
     const inspection = globalThis.createFormovodInspection?.({asset,redraw,shadow,signal});
     const motion = globalThis.createFormovodMotion?.(ctx.canvas.parentNode,asset,signal);
@@ -180,7 +207,8 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       card.className = 'actor panel-block';
       card.dataset.role = key;
       card.style.cssText = `--role:${key === 'check' ? '#70e0cc' : color};--house-slot:${slot}%;--door-x:${threshold}%`;
-      card.innerHTML = `<div class="house" aria-hidden="true"><i class="door"></i></div><div><strong>${label}</strong><p>На месте</p><p class="break-label"></p><small></small></div>`;
+      card.innerHTML = `<div class="house" aria-hidden="true"><i class="door"></i></div>
+        <div><strong>${label}</strong><p>На месте</p><p class="break-label"></p><small></small></div>`;
       $('#actors').append(card);
       const image = new Image();
       image.addEventListener('load',redraw,{once:true});
@@ -194,6 +222,7 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       const paused = overlay.dataset.brigadePaused === '1';
       overlay.dataset.brigadePaused = paused ? '0' : '1';
       for(const update of consolePlayers)update();
+      visuals?.chiefRate(playbackRate());
       pause.textContent = paused ? 'Пауза' : 'Продолжить';
       pause.setAttribute('aria-pressed',String(!paused));
       redraw();
@@ -209,6 +238,7 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
         role.released = false;
         role.card.dataset.phase = 'home';
         delete role.card.dataset.pastime;
+        delete role.card.dataset.participating;
         role.running = false;
         role.swing = role.reading = role.intent = role.watch = role.observedAssignment = null;
         role.card.dataset.deployed = role.card.dataset.active = 'false';
@@ -218,20 +248,32 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       rings.length = 0;
       motion?.reset();
       inspection?.reset();
+      visuals?.resetChief();
       $('.orchestrator').dataset.owner = '';
       $('#owner').textContent = 'Ожидает поручение';
       redraw();
     };
-    speed.oninput = () => {$('output').textContent = `${Number(speed.value).toLocaleString('ru-RU')}×`; redraw();};
-    mode.onchange = () => {
+    speed.oninput = () => {
+      $('output').textContent = `${Number(speed.value).toLocaleString('ru-RU')}×`;
+      visuals?.chiefRate(playbackRate());
+      redraw();
+    };
+    function applyVisualMode(value) {
+      const previous = pane.dataset.visualMode || 'crew';
+      if (value === previous && mode.value === previous) return;
+      mode.value = visuals?.mode(value) || (value === 'cursor' ? 'cursor' : 'crew');
+      pane.dataset.visualMode = overlay.dataset.visualMode = mode.value;
+      if (mode.value === previous) return;
       motion?.reset();
+      inspection?.reset();
+      rings.length = 0;
       for(const role of actors.values()){
         delete role.card.dataset.pastime;
-        if(role.reading?.receipt)inspection?.setReceipt(role.reading.receipt);
         role.swing=role.reading=role.watch=null;
       }
       redraw();
-    };
+    }
+    mode.addEventListener('change', () => applyVisualMode(mode.value), {signal});
     window.addEventListener('resize',redraw,{signal});
     function interact(event, handler) {document.addEventListener(event,handler,{signal});}
     function releaseAssignment(id){
@@ -257,9 +299,11 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       if (!role) return;
       if(update.state!=='running' && role.actionId!==update.id)return;
       if(update.state==='running'){
+        if(role.key==='quote')role.card.dataset.participating='true';
         role.watch=null;
         role.assignment=update.assignment||demoAssignment;
         if(role.actionId!==update.id){
+          if(dispatch())visuals?.cueChief(update.intent || update.action, role.key==='check', role.assignment, playbackRate());
           const alreadyOut=role.x!==undefined && role.card.dataset.deployed==='true';
           role.routeOrigin=alreadyOut?{x:role.x,y:role.y}:null;
           if(alreadyOut && role.assignment && role.direction==='home'){
@@ -268,18 +312,19 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
         }
         role.released=false;role.actionRef=update.ref;role.actionId=update.id;
       }
-      role.changed = performance.now();
+      role.lastActivity = role.changed = performance.now();
+      role.activityState = update.state;
       role.intent = update.intent || update.action;
       if(update.state==='running'){
         if(role.reading && role.reading.id!==update.id){
           if(role.reading.receipt)inspection?.setReceipt(role.reading.receipt);
           role.reading=null;
         }
-        if(update.action==='type' && impact && role.key!=='check' && mode.value==='crew' && !reduced.matches){
+        if(update.action==='type' && impact && role.key!=='check' && showsCrew() && !reduced.matches){
           inspection?.reset();
           role.swing={ref:update.ref,start:clock,phase:'windup',deadline:Infinity};
         }
-        if((update.action==='verify'||update.action==='read') && inspection && role.key==='check'){
+        if((update.action==='verify'||update.action==='read') && inspection && role.key==='check' && showsCrew()){
           if(update.action==='verify')inspection.reset();
           role.reading={ref:update.ref,id:update.id,start:clock,observed:false};
         }
@@ -297,7 +342,7 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
               read.receipt={label:update.label,context:document.querySelector('.openedItem.select,.openedItem[aria-selected=true]')?.innerText?.trim(),
                 value:update.value,expected:update.expected,match:update.state==='match'};
             }
-            if(mode.value!=='crew'||reduced.matches||overlay.dataset.brigadePaused==='1'){
+            if(!showsCrew()||reduced.matches||overlay.dataset.brigadePaused==='1'){
               if(read.receipt)inspection.setReceipt(read.receipt);
               role.reading=null;
             }
@@ -344,17 +389,16 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
     };
     $('#mic').onclick = () => {$('#task').focus();$('.result').textContent = 'Нажмите Win + H, чтобы надиктовать поручение.';};
 
-    globalThis.mountFormovodPanel?.(shadow,overlay,actors,asset,speed,signal);
+    globalThis.mountFormovodPanel?.(shadow,overlay,actors,asset,speed,signal,applyVisualMode);
     const travels = new Map();
-    function acknowledge(token, ok) {
-      const trip=travels.get(token);
+    function acknowledge(token, ok, trip=travels.get(token)) {
       travels.delete(token);
       document.dispatchEvent(new CustomEvent('testpilot:arrived',{detail:{token,ok,actor:trip?.actor,ref:trip?.ref,id:trip?.id}}));
     }
     interact('testpilot:travel', e => {
       const {token,actor,ref,position,action,id} = e.detail;
-      if (mode.value !== 'crew' || reduced.matches || overlay.dataset.brigadePaused==='1') {
-        acknowledge(token,true);
+      if (!showsCrew() || reduced.matches || overlay.dataset.brigadePaused==='1') {
+        acknowledge(token,true,{id,actor,ref});
         return;
       }
       const trip={id,actor,action,role:aliases.get(actor),ref,position,deadline:performance.now()+14500};
@@ -518,6 +562,7 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       const hitY=Math.max(3,Math.min(innerHeight-3,rect.bottom-1));
       return {x:hitX+(flip?-1:1)*size*.56,y:hitY,hitX,hitY,flip,faceRight:flip};
     }
+
     function drawTools(role,goal){
       const size=figureSize(),swing=role.swing,read=role.reading;
       if(swing && impact && goal.hitX!==undefined){
@@ -571,7 +616,7 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
         const worker=actors.get(aliases.get(actor)),checker=actors.get('check');
         if(!worker?.assignment || worker.released || checker.observedAssignment===worker.assignment ||
           (checker.assignment && checker.assignment!==worker.assignment && !checker.released) ||
-          checker.running || checker.reading || mode.value!=='crew' || reduced.matches || !locate())return;
+          checker.running || checker.reading || !showsCrew() || reduced.matches || !locate())return;
         // Stand by the first edited row. Only an actual MCP read may use the
         // lens, mark the value, or issue a receipt. A busy checker keeps its job.
         checker.watch=locate;
@@ -597,7 +642,7 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       },
       acceptEdit(actor,ref,locate){
         const role=actors.get(aliases.get(actor));
-        if(!role || !impact || role.key==='check' || mode.value!=='crew' || reduced.matches || !locate())return;
+        if(!role || !impact || role.key==='check' || !showsCrew() || reduced.matches || !locate())return;
         const mark=role.mark?.ref===ref ? role.mark : {ref,markedAt:performance.now()};
         role.swing={ref,phase:'strike',start:clock,deadline:clock+950,locate,mark,hit:false};
         role.status.textContent='Значение принято';
@@ -605,18 +650,27 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
       },
       begin(now) {
         motion?.begin();
+        visuals?.begin();
         delta = overlay.dataset.brigadePaused==='1' ? 0 : Math.max(0,Math.min(80,now-last))*Number(speed.value);
         clock += delta;
         last = now;
         for (const role of actors.values()) role.target = role.candidate = null;
       },
-      color(actor) { return actors.get(aliases.get(actor))?.color; },
+      color(actor) {
+        const role=actors.get(aliases.get(actor));
+        return role && (mode.value==='turret' ? visuals?.color(role) : role.color);
+      },
       speed() {return Number(speed.value);},
       target(actor, rect, mark, element) {
-        if (mode.value !== 'crew') return false;
         const role = actors.get(aliases.get(actor));
         const edge = pane.getBoundingClientRect().left;
         if (!role || rect.left >= edge) return false;
+        if (mode.value === 'turret') {
+          const target = new DOMRect(rect.left, rect.top, Math.min(rect.right, edge)-rect.left, rect.height);
+          visuals?.target(role, target, mark, mark.glyphAt);
+          return true;
+        }
+        if (!showsCrew()) return false;
         if(role.assignment && role.actionRef!==mark.ref)return true;
         const useLeft = role.key !== 'quote' && rect.left > 60;
         const limited = useLeft ? rect.left-(role.key === 'check' ? 27 : 13) : Math.min(edge-20,rect.right+20);
@@ -633,9 +687,10 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
         return true;
       },
       draw(now) {
-        let animating = inspection?.tick(delta) || false;
+        let animating = mode.value === 'turret' && visuals?.drawTurret(now);
+        animating = inspection?.tick(delta) || Boolean(animating);
         for (const [token,trip] of travels) {
-          if (mode.value !== 'crew' || reduced.matches){acknowledge(token,true);continue}
+          if (!showsCrew() || reduced.matches){acknowledge(token,true);continue}
           if(now>=trip.deadline || overlay.dataset.brigadePaused==='1' ||
              (trip.ref && !document.querySelector('[data-testpilot-mcp="'+CSS.escape(trip.ref)+'"]'))){
             acknowledge(token,false);continue;
@@ -689,7 +744,8 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
           const active=atField || (onDuty && (role.x!==undefined || Boolean(watchRect)));
           const engaged=atField && (!onDuty || gesture);
           if(role.card.dataset.active!==String(engaged))role.card.dataset.active=String(engaged);
-          if (mode.value !== 'crew') {
+          if(!onDuty && !gesture && !active && role.x===undefined)delete role.card.dataset.participating;
+          if (!showsCrew()) {
             if(!onDuty){role.x=role.y=undefined;role.station=null}
             role.card.dataset.deployed=String((onDuty && role.x!==undefined) || role.running);continue;
           }
@@ -719,6 +775,7 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
           role.y ??= start.y;
           const prevX = role.x, prevY = role.y;
           const direction=active ? 'form' : 'home';
+          const size=figureSize();
           const useMotion=motion && walkCycle.naturalWidth && !reduced.matches;
           let walking;
           if(useMotion) {
@@ -737,7 +794,8 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
             if(['click','select'].includes(trip.action)){
               trip.contactStart??=clock;
               const progress=Math.min(1,(clock-trip.contactStart)/320);
-              showPress(role,goal,trip,progress);pressing=true;
+              showPress(role,goal,trip,progress);
+              pressing=true;
               if(progress<1)continue;
               document.dispatchEvent(new CustomEvent('testpilot:press-ready',{detail:{
                 token,id:trip.id,actor:trip.actor,ref:trip.ref,position:trip.position}}));
@@ -750,7 +808,12 @@ textarea { display: block; width: 100%; min-height: 63px; padding: 8px; resize: 
             phase==='returning'?'Возвращается в мастерскую':phase==='home'?'На месте':'';
           if(walking || !onDuty || !useMotion)showBreak(role,null);
           if(idleStatus && role.status.textContent!==idleStatus)role.status.textContent=idleStatus;
-          if (!active && !walking) {role.x=role.y=undefined;role.card.dataset.deployed='false';if(role.reading?.returning)finishRead(role);continue;}
+          if (!active && !walking) {
+            role.x=role.y=undefined;role.card.dataset.deployed='false';
+            if(!onDuty && !role.running)delete role.card.dataset.participating;
+            if(role.reading?.returning)finishRead(role);
+            continue;
+          }
           if (useMotion && walking) {animating=true;continue;}
           const stride = walking ? role.travelled / 23 : null;
           const working = pressing || (!walking && engaged && role.working);

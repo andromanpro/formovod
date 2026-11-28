@@ -1,5 +1,5 @@
 (() => {
-  globalThis.mountFormovodPanel=(shadow,overlay,actors,asset,speed,signal)=>{
+  globalThis.mountFormovodPanel=(shadow,overlay,actors,asset,speed,signal,applyVisualMode)=>{
     const $=s=>shadow.querySelector(s),dialog=document.createElement('dialog');
     const css=document.createElement('style');
     css.textContent=`
@@ -31,7 +31,9 @@
     dialog.innerHTML=`<div class="fv-heading"><h2>Настройки Формовода</h2><button type="button" class="metal" id="fv-close">Закрыть</button></div>
       <div class="fv-choices"><label>Модель Codex по умолчанию<select class="metal" id="fv-model"></select></label>
       <button type="button" class="metal" id="fv-model-settings">Модели, роли и прокси</button>
-      <label><span><input type="checkbox" id="fv-guides"> Показывать линии от работников к целям</span></label></div>
+      <label><span><input type="checkbox" id="fv-guides"> Показывать линии от работников к целям</span></label>
+      <label><span><input type="checkbox" id="fv-mask-pd"> Маскировать персональные данные для модели</span>
+      <small>Локальный сервис Natasha. Вместо снимка модель получает защищённую схему формы.</small></label></div>
       <section class="fv-speech"><h3>Распознавание речи</h3>
       <label>Способ диктовки<select class="metal" id="fv-voice-mode"><option value="auto">Автоматически</option><option value="local">Whisper на компьютере</option><option value="browser">Служба браузера</option><option value="windows">Диктовка Windows · Win + H</option></select></label>
       <div class="fv-local-grid"><label>Локальная модель<select class="metal" id="fv-voice-model"><option value="tiny">Tiny · 75 МБ</option><option value="base">Base · 145 МБ</option><option value="small">Small · 485 МБ</option></select></label>
@@ -56,11 +58,13 @@
     $('#fv-close').onclick=()=>dialog.close();
     dialog.addEventListener('close',()=>shadow.host.classList.remove('office-open'));
     $('form').hidden=false;$('#task').value='';$('#task').placeholder='Что сделать в 1С?';
-    const model=$('#fv-model'),guides=$('#fv-guides'),submit=$('.send'),result=$('.result');
+    const model=$('#fv-model'),guides=$('#fv-guides'),mask=$('#fv-mask-pd'),submit=$('.send'),result=$('.result');
     const mic=$('#mic'),input=$('#task'),auto=$('#fv-voice-auto');
     const hint=document.createElement('small');hint.className='fv-voice-hint';hint.setAttribute('role','status');
     $('form').append(hint);
-    let version='',ready=false,busy=false,outbox=null,settings=null;
+    let version='',ready=false,busy=false,outbox=null,settings=null,visualChange=null;
+    const visualMode=$('.transport select');
+    visualMode.addEventListener('change',()=>{visualChange=visualMode.value},{signal});
     let recognition=null,revision=0,sentRevision=0,source='field';
     let localVoice=false,voiceClip=null;
     const method=$('#fv-voice-mode'),weights=$('#fv-voice-model'),language=$('#fv-language'),silence=$('#fv-silence');
@@ -142,12 +146,12 @@
     $('.fv-choices').append(retry);retry.hidden=true;let reload=false;retry.onclick=e=>{if(e.isTrusted)reload=true};
     submit.disabled=true;result.textContent='Подключаю пульт…';
     function changed(){
-      settings={model:model.value,showGuides:guides.checked,voiceAuto:auto.checked,
+      settings={model:model.value,showGuides:guides.checked,maskPersonalData:mask.checked,voiceAuto:auto.checked,
         voiceMode:method.value,voiceModel:weights.value,voiceLanguage:language.value,voicePause:Number(silence.value)};
       const flag=guides.checked?'1':'0';
       if(overlay.dataset.showGuides!==flag)overlay.dataset.showGuides=flag;
     }
-    for(const control of [model,guides,auto,method,weights,language,silence])control.onchange=changed;
+    for(const control of [model,guides,mask,auto,method,weights,language,silence])control.onchange=changed;
     function queueDraft(){
       if(!ready||busy||outbox||recognition||connecting||parked)return;
       if(overlay.dataset.brigadePaused==='1'){hint.textContent='Пульт на паузе. Поручение осталось в поле.';return}
@@ -261,16 +265,20 @@
         model.replaceChildren(...state.models.map(m=>new Option(m.label,m.id)));
         version=options;
       }
-      const change=settings;settings=null;
-      if(!change){
+      const change=settings || visualChange ? {...settings,...(visualChange ? {visualMode:visualChange} : {})} : null;
+      if(!settings){
         model.value=state.model||'';guides.checked=Boolean(state.showGuides);auto.checked=Boolean(state.voiceAuto);
+        mask.checked=Boolean(state.maskPersonalData);
         method.value=state.voiceMode||'auto';weights.value=state.voiceModel||'small';language.value=state.voiceLanguage||'ru';silence.value=String(state.voicePause||1450);
       }
+      if(!visualChange && state.visualMode)applyVisualMode?.(state.visualMode);
+      settings=visualChange=null;
       const flag=guides.checked?'1':'0';
       if(overlay.dataset.showGuides!==flag)overlay.dataset.showGuides=flag;
       const deployed=Array.from(actors.values()).some(role=>role.card.dataset.deployed==='true');
       const jobFinished=busy&&!state.busy;
       ready=!state.routingError&&Boolean(state.assignedModel||model.value);busy=state.busy;dialog.dataset.working=String(busy||externalWork||deployed);
+      mask.disabled=busy||externalWork||Boolean(outbox);
       activeJob=state.activeJob||'';
       if(stopRequest!==activeJob){stopRequest='';delete overlay.dataset.stopJob}
       const stopping=Boolean(stopRequest||state.stopping);

@@ -331,7 +331,7 @@ function mount() {
       mark.x += dx;
       mark.y += dy;
       const age = now - (mark.glyphAt ?? -Infinity);
-      const shake = age < 120 ? Math.sin(age * .13) * (1 - age / 120) * 3 : 0;
+      const shake = host.dataset.visualMode !== 'turret' && age < 120 ? Math.sin(age * .13) * (1 - age / 120) * 3 : 0;
       if (mark.checkKey && !checks.has(mark.checkKey)) {
         marks.delete(actor);
         continue;
@@ -544,6 +544,9 @@ function mount() {
     const glyphAt = performance.now();
     marks.set(actor, {...previous, element: input, related: previous?.related ?? [], done: false,
       glyphAt, markedAt: glyphAt});
+    host.dataset.glyphs = String(Number(host.dataset.glyphs || 0) + 1);
+    request();
+    if (host.dataset.visualMode === 'turret') return;
     const roleColor = brigade?.color(actor);
     const colors = roleColor ? [roleColor, '#ffd089', '#fff1cc'] : ['#477deb', '#9744e7', '#ff8e2b', '#efb500'];
     const dots = Array.from({length: brigade ? 30 : 19}, (_, i) => {
@@ -563,8 +566,6 @@ function mount() {
         {translate: '-1px 0'}, {translate: '0 0'},
       ], {duration: 134, easing: 'ease-out'});
     }
-    host.dataset.glyphs = String(Number(host.dataset.glyphs || 0) + 1);
-    request();
   }
 
   document.addEventListener('input', event => {

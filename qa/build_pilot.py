@@ -15,6 +15,7 @@ def build(destination):
                                     'requirements.txt','requirements-win-py314.lock')]
     sources.extend(path for path in (ROOT/'app').glob('*.py') if path.name!='demo_brigade.py')
     sources.extend(ROOT/'app'/name for name in ('workspace.html','surface.js','journal.html','models.html','connect.html'))
+    sources.append(extension/'THREE-LICENSE.txt')
     sources.extend(path for path in extension.rglob('*') if path.is_file() and path.suffix in ('.html','.js','.json','.png','.webp'))
     destination.mkdir(parents=True,exist_ok=True)
     target=destination/f'Формовод-{version}-пилот-Windows.zip'

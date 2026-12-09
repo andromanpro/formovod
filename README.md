@@ -11,9 +11,13 @@
   <img src="https://infostart.ru/bitrix/templates/sandbox_empty/assets/tpl/abo/img/logo.svg" alt="Инфостарт" width="180">
 </a>
 
-**[Скачать для Windows](https://github.com/andromanpro/formovod/releases/download/v0.9.0/Formovod-0.9.0-Windows.zip)** · [Смотреть демонстрацию](#как-это-выглядит) · [Первый запуск](<docs/Пилот Windows.md>) · [Инструменты MCP](app/README.md)
+[![Скачать для Windows](https://img.shields.io/badge/Скачать%20для%20Windows-805725?style=for-the-badge)](https://github.com/andromanpro/formovod/releases/download/v0.9.0/Formovod-0.9.0-Windows.zip)
+[![Смотреть демонстрацию](https://img.shields.io/badge/Смотреть%20демонстрацию-385260?style=for-the-badge)](#как-это-выглядит)
+[![Первый запуск](https://img.shields.io/badge/Первый%20запуск-385260?style=for-the-badge)](<docs/Пилот Windows.md>)
+[![Инструменты MCP](https://img.shields.io/badge/Инструменты%20MCP-385260?style=for-the-badge)](app/README.md)
 
-[Сайт автора](https://androman.pro) · [Telegram](https://t.me/andromanpro1c)
+[![Сайт автора](https://img.shields.io/badge/Сайт%20автора-4d5560?style=for-the-badge)](https://androman.pro)
+[![Telegram](https://img.shields.io/badge/Telegram-006c92?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/andromanpro1c)
 
 Формовод работает с элементами открытой формы веб-клиента 1С. Модель может найти команду по подписи, перейти к нужной вкладке, заполнить поле или строку таблицы и перечитать результат. Те же инструменты используются в справочниках, документах и отчётах. Доступные действия зависят от конкретной формы и прав пользователя.
 

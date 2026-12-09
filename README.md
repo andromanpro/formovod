@@ -6,6 +6,7 @@
 [![Лицензия MIT](https://img.shields.io/badge/лицензия-MIT-52784c)](LICENSE)
 [![Веб-клиент 1С](https://img.shields.io/badge/1С-веб--клиент-e7b733)](#совместимость-клиентов)
 [![Windows и Chromium](https://img.shields.io/badge/Windows-Chromium-416b78)](#совместимость-клиентов)
+[![Статья на Инфостарте](https://img.shields.io/badge/Инфостарт-статья-316a98)](https://infostart.ru/1c/articles/2869927/)
 
 **[Скачать для Windows](https://github.com/andromanpro/formovod/releases/download/v0.9.0/Formovod-0.9.0-Windows.zip)** · [Смотреть демонстрацию](#как-это-выглядит) · [Первый запуск](<docs/Пилот Windows.md>) · [Инструменты MCP](app/README.md)
 
